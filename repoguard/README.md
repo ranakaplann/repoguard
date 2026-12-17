@@ -1,0 +1,45 @@
+# RepoGuard
+
+An autonomous AI agent that analyzes GitHub repositories, flags risky commits, runs tests and produces a risk report.
+
+## Layout
+
+```
+backend/
+  app/
+    tools/      github_client, semgrep_tool, workspace (git clone/checkout), test_runner (Docker)
+    agent/      state, nodes, graph (LangGraph), deps
+    main.py     FastAPI: POST /analyses, GET /analyses/{id}, GET /health
+  scripts/try_tools.py   try the tools against a real repo
+  tests/                 offline tests (no network, no Docker needed)
+frontend/       React app (not started)
+```
+
+## Setup
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env                                # add GITHUB_TOKEN
+pytest
+```
+
+Semgrep does not run natively on Windows: use WSL, or run it from Docker.
+
+## Try it
+
+```bash
+python scripts/try_tools.py pallets/click --limit 5
+python scripts/try_tools.py pallets/click --limit 5 --semgrep
+uvicorn app.main:app --reload     # then POST {"repo": "pallets/click"} to /analyses
+```
+
+## Status
+
+- [x] GitHub client (commits, diff, file content, file history) with disk cache and rate-limit errors
+- [x] Semgrep wrapper, Docker test runner (no network, memory/CPU/PID limits, timeout)
+- [x] LangGraph skeleton: fetch_commits -> triage -> investigate (loop, step cap) -> run_tests -> report
+- [ ] LLM: replace the `TODO(LLM)` heuristics in `agent/nodes.py`
+- [ ] Wire workspace + Semgrep + test runner into the agent
+- [ ] MSSQL persistence, React UI, evaluation on bug-introducing commits
