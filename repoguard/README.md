@@ -32,6 +32,8 @@ Semgrep does not run natively on Windows: use WSL, or run it from Docker.
 ```bash
 python scripts/try_tools.py pallets/click --limit 5
 python scripts/try_tools.py pallets/click --limit 5 --semgrep
+python scripts/try_llm.py                                   # check your LLM key
+python scripts/run_agent.py pallets/click --commits 10 --steps 3
 uvicorn app.main:app --reload     # then POST {"repo": "pallets/click"} to /analyses
 ```
 
@@ -40,6 +42,7 @@ uvicorn app.main:app --reload     # then POST {"repo": "pallets/click"} to /anal
 - [x] GitHub client (commits, diff, file content, file history) with disk cache and rate-limit errors
 - [x] Semgrep wrapper, Docker test runner (no network, memory/CPU/PID limits, timeout)
 - [x] LangGraph skeleton: fetch_commits -> triage -> investigate (loop, step cap) -> run_tests -> report
-- [ ] LLM: replace the `TODO(LLM)` heuristics in `agent/nodes.py`
+- [x] LLM (Gemini): `triage` ranks commits, `investigate` analyses one commit's diff; falls back to the heuristic if the LLM fails
+- [ ] Let the model choose tools (read_file, file history, Semgrep) while investigating
 - [ ] Wire workspace + Semgrep + test runner into the agent
 - [ ] MSSQL persistence, React UI, evaluation on bug-introducing commits
