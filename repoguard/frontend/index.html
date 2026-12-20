@@ -68,6 +68,18 @@
   ul.evidence li { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
                    font-size: 13px; word-break: break-word; }
   details summary { cursor: pointer; font-weight: 600; }
+  .test { border-left: 5px solid var(--border); }
+  .test.pass { border-left-color: var(--low); }
+  .test.fail { border-left-color: var(--high); }
+  pre { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow: auto;
+        font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  .history { padding: 8px; }
+  .hist-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; width: 100%;
+              text-align: left; background: transparent; color: var(--text); font-weight: 400;
+              padding: 10px 12px; border-radius: 8px; border: 0; }
+  .hist-row:hover { background: var(--code-bg); }
+  .hist-repo { font-weight: 600; flex: 1 1 200px; }
+  .hist-badges { display: flex; gap: 6px; }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border);
            vertical-align: top; word-break: break-word; }
@@ -136,6 +148,37 @@
       </details>`;
   }
 
+  function TestSection({ t }) {
+    if (!t) return null;
+    if (!t.ran) return html`<p class="muted">Tests were not run: ${t.summary}</p>`;
+    return html`
+      <div class=${"card test " + (t.passed ? "pass" : "fail")}>
+        <b>${t.passed ? "Tests passed" : "Tests failed"}</b> at the newest commit${t.summary ? ": " + t.summary : ""}
+        ${t.output_tail && html`
+          <details><summary>Test output</summary><pre>${t.output_tail}</pre></details>`}
+      </div>`;
+  }
+
+  function History({ items, onOpen }) {
+    if (!items.length) return null;
+    return html`
+      <section aria-label="Recent analyses">
+        <h2>Recent analyses</h2>
+        <div class="card history">
+          ${items.map((it) => html`
+            <button key=${it.id} class="hist-row" onClick=${() => onOpen(it.id)}>
+              <span class="hist-repo">${it.repo}</span>
+              <span class="muted">${new Date(it.created_at).toLocaleString()}</span>
+              <span class="hist-badges">
+                ${it.status === "done"
+                  ? RISKS.map((r) => it.counts[r] > 0 && html`<span key=${r} class=${"badge " + r}>${it.counts[r]} ${r}</span>`)
+                  : html`<span class="muted">${it.status}</span>`}
+              </span>
+            </button>`)}
+        </div>
+      </section>`;
+  }
+
   function Report({ report }) {
     const findings = report.findings || [];
     const log = report.tool_log || [];
@@ -156,8 +199,8 @@
         ${findings.length === 0
           ? html`<div class="card muted">No commits were investigated.</div>`
           : findings.map((f) => html`<${Finding} key=${f.commit_sha} f=${f} repo=${report.repo} />`)}
+        <${TestSection} t=${report.test_result} />
         <${ToolLog} log=${log} />
-        <p class="muted">Automated tests were not executed in this version.</p>
       </section>`;
   }
 
@@ -168,9 +211,36 @@
     const [run, setRun] = useState(null);     // {id, status, report, error}
     const [error, setError] = useState(null);
     const [elapsed, setElapsed] = useState(0);
+    const [history, setHistory] = useState([]);
     const startedAt = useRef(0);
 
     const running = run && run.status === "running";
+
+    async function loadHistory() {
+      try {
+        const res = await fetch("/analyses");
+        if (res.ok) setHistory(await res.json());
+      } catch (err) { /* history is optional */ }
+    }
+    useEffect(() => { loadHistory(); }, []);
+    useEffect(() => {
+      if (run && run.status && run.status !== "running") loadHistory();
+    }, [run && run.status]);
+
+    async function openRun(id) {
+      setError(null);
+      try {
+        const res = await fetch("/analyses/" + id);
+        const data = await res.json();
+        if (!res.ok) throw new Error(describeError(data, "Could not load this analysis."));
+        startedAt.current = Date.now();
+        setElapsed(0);
+        setRun(data);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (err) {
+        setError(String(err.message || err));
+      }
+    }
 
     // Poll the API while an analysis is running.
     useEffect(() => {
@@ -209,6 +279,7 @@
         const data = await res.json();
         if (!res.ok) throw new Error(describeError(data, "The request failed."));
         setRun(data);
+        loadHistory();
       } catch (err) {
         setError(String(err.message || err));
         setRun(null);
@@ -250,6 +321,8 @@
       </div>
 
       ${run && run.status === "done" && html`<${Report} report=${run.report} />`}
+
+      <${History} items=${history} onOpen=${openRun} />
 
       <footer>RepoGuard is a student project. Results come from a language model and can be wrong; verify them before acting.</footer>`;
   }

@@ -253,9 +253,22 @@ def route_investigation(state: AgentState) -> str:
 
 def make_run_tests(deps: Deps):
     def run_tests(state: AgentState) -> dict:
-        # TODO: prepare_workspace(...) at the newest commit, then run_tests_in_docker(...)
-        result = TestResult(ran=False, summary="test execution not wired up yet")
-        return {"test_result": result.model_dump()}
+        commits = state.get("commits") or []
+        sha = commits[0]["sha"] if commits else ""   # newest commit
+        if deps.run_tests_fn is None or not sha:
+            result = TestResult(ran=False, summary="test execution is not configured")
+        else:
+            try:
+                result = deps.run_tests_fn(state["repo"], sha)
+            except Exception as exc:  # a broken test run must not lose the findings
+                result = TestResult(ran=False, summary=(
+                    f"test run could not start: {type(exc).__name__}: {str(exc)[:150]}"))
+        verdict = {True: "passed", False: "failed", None: "not run"}[result.passed]
+        log = state.get("tool_log", []) + [{
+            "step": state.get("steps", 0), "tool": "run_tests", "args": {"sha": sha[:8]},
+            "summary": f"{verdict}: {result.summary}"[:200],
+        }]
+        return {"test_result": result.model_dump(), "tool_log": log}
 
     return run_tests
 

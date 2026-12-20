@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from ..llm import LLMClient
+from ..schemas import TestResult
 from ..tools.github_client import GitHubClient
 
 
@@ -12,4 +14,5 @@ from ..tools.github_client import GitHubClient
 class Deps:
     github: GitHubClient
     llm: LLMClient | None = None  # None -> nodes fall back to the heuristic
-    # TODO: workspace dir, semgrep/test runner configuration
+    # (repo, sha) -> TestResult; None -> the run_tests step is reported as not configured
+    run_tests_fn: Callable[[str, str], TestResult] | None = None

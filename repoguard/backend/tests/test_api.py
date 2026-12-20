@@ -6,6 +6,7 @@ pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
+from app.db import RunStore  # noqa: E402
 
 REPORT = {
     "repo": "o/r", "commits_seen": 3, "steps_used": 1, "test_result": None, "tool_log": [],
@@ -16,7 +17,7 @@ REPORT = {
 
 @pytest.fixture()
 def client(monkeypatch):
-    main._RUNS.clear()
+    monkeypatch.setattr(main, "store", RunStore("sqlite://"))   # fresh in-memory database
     return TestClient(main.app)
 
 
@@ -35,8 +36,7 @@ def test_vendor_files_are_served(client):
 
 
 def test_invalid_repo_is_rejected(client):
-    res = client.post("/analyses", json={"repo": "not a repo"})
-    assert res.status_code == 422
+    assert client.post("/analyses", json={"repo": "not a repo"}).status_code == 422
 
 
 def test_limits_are_validated(client):
@@ -44,7 +44,7 @@ def test_limits_are_validated(client):
     assert client.post("/analyses", json={"repo": "o/r", "max_steps": 999}).status_code == 422
 
 
-def test_analysis_runs_and_result_is_readable(client, monkeypatch):
+def test_analysis_runs_and_result_is_stored(client, monkeypatch):
     seen = {}
 
     def fake_run(deps, repo, commit_limit, max_steps):
@@ -60,6 +60,15 @@ def test_analysis_runs_and_result_is_readable(client, monkeypatch):
     done = client.get(f"/analyses/{created.json()['id']}").json()  # background task already ran
     assert done["status"] == "done" and done["report"] == REPORT
     assert seen == {"repo": "o/r", "commit_limit": 4, "max_steps": 2}
+
+
+def test_history_lists_past_runs_with_counts(client, monkeypatch):
+    monkeypatch.setattr(main, "run_analysis", lambda *a, **k: REPORT)
+    client.post("/analyses", json={"repo": "o/r"})
+    history = client.get("/analyses").json()
+    assert len(history) == 1
+    assert history[0]["repo"] == "o/r" and history[0]["counts"] == {"high": 1, "medium": 0, "low": 0}
+    assert "report" not in history[0]          # the list stays light
 
 
 def test_failed_analysis_reports_error(client, monkeypatch):

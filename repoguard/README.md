@@ -43,8 +43,10 @@ uvicorn app.main:app --reload     # then open http://127.0.0.1:8000 in your brow
 - [x] Semgrep wrapper, Docker test runner (no network, memory/CPU/PID limits, timeout)
 - [x] LangGraph skeleton: fetch_commits -> triage -> investigate (loop, step cap) -> run_tests -> report
 - [x] LLM (Gemini): `triage` ranks commits, `investigate` analyses one commit's diff; falls back to the heuristic if the LLM fails
-- [ ] Let the model choose tools (read_file, file history, Semgrep) while investigating
-- [ ] Wire workspace + Semgrep + test runner into the agent
+- [x] The model chooses tools while investigating (`read_file`, `get_file_history`); a self-check asks it to read code when a diff was truncated
 - [x] Web UI (React, no build step): `frontend/index.html`, served by FastAPI at `/`
 - [x] Demo repository generator with known-bad commits: `scripts/make_demo_repo.py`
-- [ ] Persistence (MSSQL), Semgrep and test execution inside the agent, larger evaluation
+- [x] Persistence: SQLAlchemy, SQLite by default, SQL Server through `DATABASE_URL`; history in the web UI
+- [x] Test execution at the newest commit: Docker sandbox if available, otherwise locally for repos listed in `TRUSTED_TEST_REPOS`
+- [ ] Semgrep inside the agent (wrapper exists; Semgrep needs WSL or Docker on Windows)
+- [ ] Larger evaluation

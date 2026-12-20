@@ -22,6 +22,14 @@ class Settings:
     llm_api_key: str | None = None
     llm_model: str = "gemini-3.5-flash-lite"
     llm_provider: str = "gemini"
+    # SQLite file by default; set DATABASE_URL to use Microsoft SQL Server instead.
+    database_url: str = "sqlite:///repoguard.db"
+    # Repos whose tests may run directly on this machine when Docker is unavailable.
+    trusted_test_repos: tuple[str, ...] = ()
+
+
+def _split(value: str) -> tuple[str, ...]:
+    return tuple(v.strip().lower() for v in value.split(",") if v.strip())
 
 
 def get_settings() -> Settings:
@@ -32,4 +40,6 @@ def get_settings() -> Settings:
         llm_api_key=os.environ.get("LLM_API_KEY") or None,
         llm_model=os.environ.get("LLM_MODEL", "gemini-3.5-flash-lite"),
         llm_provider=os.environ.get("LLM_PROVIDER", "gemini"),
+        database_url=os.environ.get("DATABASE_URL") or "sqlite:///repoguard.db",
+        trusted_test_repos=_split(os.environ.get("TRUSTED_TEST_REPOS", "")),
     )

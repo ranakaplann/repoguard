@@ -4,5 +4,11 @@ pydantic>=2.7
 requests>=2.32
 python-dotenv>=1.0
 langgraph>=0.2
-semgrep>=1.80
+sqlalchemy>=2.0
 pytest>=8.0
+httpx>=0.27
+
+# Optional, only if you switch DATABASE_URL to Microsoft SQL Server:
+#   pyodbc          (also needs "ODBC Driver 18 for SQL Server" installed on the machine)
+# Optional, Semgrep does not run natively on Windows (use WSL or Docker):
+#   semgrep

@@ -49,6 +49,7 @@ class SemgrepResult(BaseModel):
 
 
 class TestResult(BaseModel):
+    __test__ = False  # not a pytest test class, despite the name
     ran: bool
     passed: bool | None = None
     exit_code: int | None = None
