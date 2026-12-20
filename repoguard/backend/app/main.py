@@ -6,8 +6,11 @@ Runs are kept in memory for now; MSSQL persistence comes later.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .agent.deps import Deps
@@ -18,6 +21,19 @@ from .tools.github_client import GitHubClient, parse_repo
 
 app = FastAPI(title="RepoGuard")
 _RUNS: dict[str, dict] = {}
+
+# The web UI lives in <project root>/frontend (plain files, no build step).
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+if (FRONTEND_DIR / "vendor").is_dir():
+    app.mount("/vendor", StaticFiles(directory=FRONTEND_DIR / "vendor"), name="vendor")
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    page = FRONTEND_DIR / "index.html"
+    if not page.is_file():
+        raise HTTPException(status_code=404, detail="frontend/index.html not found")
+    return FileResponse(page)
 
 
 class AnalysisRequest(BaseModel):

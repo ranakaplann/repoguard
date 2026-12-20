@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepoGuard</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --text: #1b1f24; --muted: #5d6673;
+    --border: #dde1e7; --accent: #2457d6; --accent-text: #ffffff; --code-bg: #f0f2f5;
+    --high: #b42318; --high-bg: #fee4e2;
+    --medium: #a15c00; --medium-bg: #fff1d6;
+    --low: #1a7f37; --low-bg: #dcf5e3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --surface: #181c22; --text: #e8ebf0; --muted: #9aa4b2;
+      --border: #2a313b; --accent: #6b93ff; --accent-text: #0b0f14; --code-bg: #20262e;
+      --high: #ff8a80; --high-bg: #3a1a18;
+      --medium: #ffc766; --medium-bg: #3a2c10;
+      --low: #6fdc8c; --low-bg: #12301b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .tagline { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+          padding: 20px; margin-bottom: 16px; }
+  label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  input { width: 100%; padding: 10px 12px; font: inherit; color: var(--text);
+          background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+  input:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; align-items: flex-end; }
+  .row > div { flex: 1 1 140px; }
+  .row > .btn-wrap { flex: 0 0 auto; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  button { font: inherit; font-weight: 600; padding: 10px 20px; border: 0; border-radius: 8px;
+           background: var(--accent); color: var(--accent-text); cursor: pointer; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .status { display: flex; align-items: center; gap: 12px; }
+  .spinner { width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--border);
+             border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+  .error { color: var(--high); background: var(--high-bg); border-radius: 8px; padding: 12px 14px; }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; }
+  .summary strong { font-size: 22px; }
+  .muted { color: var(--muted); }
+  .badge { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+           padding: 2px 8px; border-radius: 999px; text-transform: uppercase; }
+  .badge.high { color: var(--high); background: var(--high-bg); }
+  .badge.medium { color: var(--medium); background: var(--medium-bg); }
+  .badge.low { color: var(--low); background: var(--low-bg); }
+  .finding { border-left: 5px solid var(--border); }
+  .finding.high { border-left-color: var(--high); }
+  .finding.medium { border-left-color: var(--medium); }
+  .finding.low { border-left-color: var(--low); }
+  .finding h3 { margin: 8px 0 4px; font-size: 18px; }
+  .sha { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  a { color: var(--accent); }
+  .action { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+  .action b { display: block; font-size: 13px; margin-bottom: 2px; }
+  ul.evidence { margin: 10px 0 0; padding-left: 20px; }
+  ul.evidence li { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                   font-size: 13px; word-break: break-word; }
+  details summary { cursor: pointer; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border);
+           vertical-align: top; word-break: break-word; }
+  th { color: var(--muted); font-weight: 600; }
+  h2 { font-size: 18px; margin: 28px 0 12px; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
+</style>
+</head>
+<body>
+<main id="root"></main>
+
+<script src="/vendor/react.production.min.js"></script>
+<script src="/vendor/react-dom.production.min.js"></script>
+<script src="/vendor/htm.umd.js"></script>
+<script>
+(function () {
+  const { useState, useEffect, useRef } = React;
+  const html = htm.bind(React.createElement);   // JSX-like templates, no build step
+
+  // React escapes every text value below, so repository content can never inject HTML.
+  const RISKS = ["high", "medium", "low"];
+
+  function describeError(data, fallback) {
+    if (data && typeof data.detail === "string") return data.detail;
+    if (data && data.detail) return "Please check the values you entered.";
+    return fallback;
+  }
+
+  function RiskBadge({ risk }) {
+    return html`<span class=${"badge " + risk}>${risk}</span>`;
+  }
+
+  function Finding({ f, repo }) {
+    const url = `https://github.com/${repo}/commit/${f.commit_sha}`;
+    return html`
+      <article class=${"card finding " + f.risk}>
+        <div><${RiskBadge} risk=${f.risk} />
+          <span class="muted"> commit </span>
+          <a class="sha" href=${url} target="_blank" rel="noopener noreferrer">${f.commit_sha.slice(0, 8)}</a>
+        </div>
+        <h3>${f.title}</h3>
+        <div>${f.rationale}</div>
+        ${f.suggestion && html`
+          <div class="action"><b>Suggested action</b>${f.suggestion}</div>`}
+        ${f.evidence && f.evidence.length > 0 && html`
+          <ul class="evidence">${f.evidence.map((e, i) => html`<li key=${i}>${e}</li>`)}</ul>`}
+      </article>`;
+  }
+
+  function ToolLog({ log }) {
+    return html`
+      <details class="card">
+        <summary>What the agent did (${log.length} steps)</summary>
+        <table>
+          <thead><tr><th>Step</th><th>Tool</th><th>Target</th><th>Result</th></tr></thead>
+          <tbody>
+            ${log.map((e, i) => html`
+              <tr key=${i}>
+                <td>${e.step}</td>
+                <td class="sha">${e.tool}</td>
+                <td class="sha">${(e.args && (e.args.path || e.args.sha)) || ""}</td>
+                <td>${e.summary}</td>
+              </tr>`)}
+          </tbody>
+        </table>
+      </details>`;
+  }
+
+  function Report({ report }) {
+    const findings = report.findings || [];
+    const log = report.tool_log || [];
+    const counts = RISKS.map((r) => [r, findings.filter((f) => f.risk === r).length]);
+    const llmUsed = log.some((e) => e.tool === "analyze_commit" && e.summary.startsWith("llm"));
+    return html`
+      <section aria-label="Analysis report">
+        <div class="card summary">
+          <div><strong>${report.commits_seen}</strong> <span class="muted">commits scanned</span></div>
+          <div><strong>${findings.length}</strong> <span class="muted">investigated</span></div>
+          ${counts.map(([r, n]) => html`
+            <div key=${r}><${RiskBadge} risk=${r} /> <strong>${n}</strong></div>`)}
+        </div>
+        ${!llmUsed && html`<div class="card muted">
+          The language model was not used for this run (no API key, or it failed),
+          so these results come from a simple heuristic.</div>`}
+        <h2>Findings, riskiest first</h2>
+        ${findings.length === 0
+          ? html`<div class="card muted">No commits were investigated.</div>`
+          : findings.map((f) => html`<${Finding} key=${f.commit_sha} f=${f} repo=${report.repo} />`)}
+        <${ToolLog} log=${log} />
+        <p class="muted">Automated tests were not executed in this version.</p>
+      </section>`;
+  }
+
+  function App() {
+    const [repo, setRepo] = useState("");
+    const [commits, setCommits] = useState(10);
+    const [steps, setSteps] = useState(5);
+    const [run, setRun] = useState(null);     // {id, status, report, error}
+    const [error, setError] = useState(null);
+    const [elapsed, setElapsed] = useState(0);
+    const startedAt = useRef(0);
+
+    const running = run && run.status === "running";
+
+    // Poll the API while an analysis is running.
+    useEffect(() => {
+      if (!run || !run.id || run.status !== "running") return;
+      const timer = setInterval(async () => {
+        try {
+          const res = await fetch("/analyses/" + run.id);
+          const data = await res.json();
+          if (!res.ok) throw new Error(describeError(data, "Could not read the result."));
+          setElapsed(Math.round((Date.now() - startedAt.current) / 1000));
+          if (data.status !== "running") setRun(data);
+        } catch (err) {
+          setError(String(err.message || err));
+          setRun(null);
+        }
+      }, 1500);
+      return () => clearInterval(timer);
+    }, [run && run.id, run && run.status]);
+
+    async function submit(e) {
+      e.preventDefault();
+      setError(null);
+      setElapsed(0);
+      startedAt.current = Date.now();
+      setRun({ status: "running" });
+      try {
+        const res = await fetch("/analyses", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            repo: repo.trim(),
+            commit_limit: Number(commits),
+            max_steps: Number(steps),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(describeError(data, "The request failed."));
+        setRun(data);
+      } catch (err) {
+        setError(String(err.message || err));
+        setRun(null);
+      }
+    }
+
+    return html`
+      <h1>RepoGuard</h1>
+      <p class="tagline">An AI agent that reads a GitHub repository's recent commits and flags the risky ones.</p>
+
+      <form class="card" onSubmit=${submit}>
+        <label for="repo">GitHub repository</label>
+        <input id="repo" required placeholder="owner/name or https://github.com/owner/name"
+               value=${repo} onInput=${(e) => setRepo(e.target.value)} />
+        <div class="row">
+          <div>
+            <label for="commits">Commits to scan</label>
+            <input id="commits" type="number" min="1" max="100" value=${commits}
+                   onInput=${(e) => setCommits(e.target.value)} />
+          </div>
+          <div>
+            <label for="steps">Commits to investigate</label>
+            <input id="steps" type="number" min="1" max="50" value=${steps}
+                   onInput=${(e) => setSteps(e.target.value)} />
+          </div>
+          <div class="btn-wrap">
+            <button type="submit" disabled=${running || !repo.trim()}>Analyze</button>
+          </div>
+        </div>
+        <div class="hint">Each investigated commit costs one or more language-model calls, so start small.</div>
+      </form>
+
+      <div aria-live="polite">
+        ${running && html`<div class="card status"><div class="spinner"></div>
+          <div>Analyzing${run.repo ? " " + run.repo : ""}… ${elapsed}s</div></div>`}
+        ${error && html`<div class="error" role="alert">${error}</div>`}
+        ${run && run.status === "failed" && html`<div class="error" role="alert">
+          The analysis failed: ${run.error}</div>`}
+      </div>
+
+      ${run && run.status === "done" && html`<${Report} report=${run.report} />`}
+
+      <footer>RepoGuard is a student project. Results come from a language model and can be wrong; verify them before acting.</footer>`;
+  }
+
+  ReactDOM.createRoot(document.getElementById("root")).render(html`<${App} />`);
+})();
+</script>
+</body>
+</html>

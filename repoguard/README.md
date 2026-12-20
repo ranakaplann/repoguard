@@ -34,7 +34,7 @@ python scripts/try_tools.py pallets/click --limit 5
 python scripts/try_tools.py pallets/click --limit 5 --semgrep
 python scripts/try_llm.py                                   # check your LLM key
 python scripts/run_agent.py pallets/click --commits 10 --steps 3
-uvicorn app.main:app --reload     # then POST {"repo": "pallets/click"} to /analyses
+uvicorn app.main:app --reload     # then open http://127.0.0.1:8000 in your browser (web UI)
 ```
 
 ## Status
@@ -45,4 +45,6 @@ uvicorn app.main:app --reload     # then POST {"repo": "pallets/click"} to /anal
 - [x] LLM (Gemini): `triage` ranks commits, `investigate` analyses one commit's diff; falls back to the heuristic if the LLM fails
 - [ ] Let the model choose tools (read_file, file history, Semgrep) while investigating
 - [ ] Wire workspace + Semgrep + test runner into the agent
-- [ ] MSSQL persistence, React UI, evaluation on bug-introducing commits
+- [x] Web UI (React, no build step): `frontend/index.html`, served by FastAPI at `/`
+- [x] Demo repository generator with known-bad commits: `scripts/make_demo_repo.py`
+- [ ] Persistence (MSSQL), Semgrep and test execution inside the agent, larger evaluation
