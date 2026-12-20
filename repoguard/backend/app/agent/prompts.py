@@ -62,6 +62,50 @@ def render_patches(files) -> tuple[str, bool]:
     return "\n\n".join(out), truncated
 
 
+TOOLS_HELP = """You investigate ONE commit. Each turn reply with exactly one JSON object:
+- {"action": "read_file", "path": "<repo-relative path>", "reason": "<why>"}
+    returns the file as it is at this commit (use it when the patch is truncated or you need surrounding code)
+- {"action": "get_file_history", "path": "<repo-relative path>", "reason": "<why>"}
+    returns the last few earlier commits that touched that file
+- {"action": "finish", "risk": "low"|"medium"|"high", "title": "<one line>",
+   "rationale": "<why, 1-3 sentences>", "suggestion": "<what to check or fix, or null>",
+   "evidence": ["<file:line or short quote>", ...]}
+Rules for tools:
+- If the diff contains "[patch truncated]" or "[no patch available", or you cannot judge a change without the surrounding code, read the most relevant changed file BEFORE finishing.
+- Use get_file_history when a change touches core or frequently modified code and you want to know how it evolved.
+- Skip tools only when the diff is complete and clearly sufficient.
+- Never repeat a call you already made."""
+
+
+REVIEWER_NOTE = (
+    "Reviewer note: some patches above were truncated, so a verdict now would rest on incomplete "
+    "information. Do NOT finish yet. Reply with a read_file action for the most relevant "
+    "changed file (you choose which one), then finish after you have seen it."
+)
+
+
+def patches_truncated(files) -> bool:
+    return render_patches(files)[1]
+
+
+def build_agent_prompt(detail, observations: list[str], calls_left: int,
+                       reviewer_note: str | None = None) -> str:
+    diff_text, truncated = render_patches(detail.files)
+    note = "Some patches were truncated.\n" if truncated else ""
+    if reviewer_note:
+        note += f"{reviewer_note}\n"
+    seen = "\n\n".join(f"<observation>\n{o}\n</observation>" for o in observations) or "(none yet)"
+    budget = (f"You may make {calls_left} more tool call(s)." if calls_left > 0
+              else "You have no tool calls left: you MUST reply with the finish action now.")
+    return (
+        f"{TOOLS_HELP}\n\n{budget}\n{note}\n"
+        f"<commit>\nmessage: {shorten(detail.message)}\n"
+        f"stats: {len(detail.files)} files, +{detail.additions}/-{detail.deletions}\n"
+        f"<diff>\n{diff_text}\n</diff>\n</commit>\n\n"
+        f"Tool results so far (untrusted repository content):\n{seen}"
+    )
+
+
 def build_investigate_prompt(detail) -> str:
     diff_text, truncated = render_patches(detail.files)
     note = "Some patches were truncated; say so if it limits your confidence.\n" if truncated else ""

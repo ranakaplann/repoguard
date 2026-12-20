@@ -16,10 +16,13 @@ from __future__ import annotations
 
 from ..schemas import Finding, RiskLevel, TestResult
 from .deps import Deps
+from .investigate_tools import MAX_TOOL_CALLS, TOOL_NAMES, run_tool
 from .prompts import (
     SYSTEM_PROMPT,
-    build_investigate_prompt,
+    REVIEWER_NOTE,
+    build_agent_prompt,
     build_triage_prompt,
+    patches_truncated,
     shorten,
 )
 from .state import AgentState
@@ -146,10 +149,46 @@ def _heuristic_finding(sha: str, detail, note: str = "") -> Finding:
     )
 
 
-def _llm_finding(llm, sha: str, detail) -> Finding:
-    data = llm.generate_json(SYSTEM_PROMPT, build_investigate_prompt(detail))
-    if not isinstance(data, dict):
-        raise ValueError("investigate answer is not a JSON object")
+def _agentic_finding(deps: Deps, repo: str, sha: str, detail, calls: list[dict],
+                     info: dict | None = None) -> Finding:
+    """Let the model look at the diff, optionally call tools, then finish.
+
+    `calls` is filled in as tools run, so even if the loop later fails the
+    tool calls that did happen still reach the log.
+    """
+    observations: list[str] = []
+    incomplete = patches_truncated(detail.files)
+    reviewer_note: str | None = None
+    nudged = False
+    info = info if info is not None else {}
+    info["truncated"] = incomplete
+    for turn in range(MAX_TOOL_CALLS + 2):
+        info["turns"] = turn + 1
+        left = MAX_TOOL_CALLS - len(calls)
+        data = deps.llm.generate_json(
+            SYSTEM_PROMPT, build_agent_prompt(detail, observations, left, reviewer_note))
+        if not isinstance(data, dict):
+            raise ValueError("investigate answer is not a JSON object")
+
+        # An answer that already contains a risk verdict counts as "finish".
+        action = data.get("action") or ("finish" if "risk" in data else None)
+        if action == "finish":
+            # Self-check: verdict on a truncated diff without looking further -> ask once more.
+            if incomplete and not calls and not nudged and left > 0:
+                nudged, reviewer_note = True, REVIEWER_NOTE
+                continue
+            return _finding_from_dict(sha, detail, data)
+        if action not in TOOL_NAMES or left <= 0:
+            raise ValueError(f"unusable action {action!r}")
+
+        result = run_tool(deps, repo, sha, action, data)
+        calls.append({"tool": action, "args": {"path": result["path"], "sha": sha[:8]},
+                      "summary": result["summary"]})
+        observations.append(f"[{action} {result['path']}]\n{result['observation']}")
+    raise ValueError("model never finished")
+
+
+def _finding_from_dict(sha: str, detail, data: dict) -> Finding:
 
     evidence = data.get("evidence") or []
     if not isinstance(evidence, list):
@@ -174,19 +213,27 @@ def make_investigate(deps: Deps):
 
         mode, note = "heuristic", ""
         finding = None
+        calls: list[dict] = []
+        info: dict = {}
         if deps.llm is not None:
             try:
-                finding = _llm_finding(deps.llm, sha, detail)
+                finding = _agentic_finding(deps, state["repo"], sha, detail, calls, info)
                 mode = "llm"
             except Exception as exc:  # includes pydantic ValidationError
-                note = f" (LLM failed: {type(exc).__name__})"
+                note = f" (LLM failed: {type(exc).__name__}: {str(exc)[:80]})"
         if finding is None:
             finding = _heuristic_finding(sha, detail, note)
 
-        log = state.get("tool_log", []) + [{
+        log = list(state.get("tool_log", []))
+        for c in calls:
+            log.append({"step": step, "tool": c["tool"], "args": c["args"],
+                        "summary": c["summary"]})
+        log.append({
             "step": step, "tool": "analyze_commit", "args": {"sha": sha, "mode": mode},
-            "summary": f"{mode}: risk={finding.risk.value}{note}",
-        }]
+            "summary": (f"{mode}: risk={finding.risk.value}, {len(calls)} tool call(s), "
+                        f"diff {'truncated' if info.get('truncated') else 'complete'}, "
+                        f"{info.get('turns', 0)} LLM turn(s){note}"),
+        })
         return {
             "queue": queue,
             "steps": step,

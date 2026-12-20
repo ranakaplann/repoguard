@@ -20,7 +20,7 @@ class Settings:
     cache_dir: Path
     workspace_dir: Path
     llm_api_key: str | None = None
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
     llm_provider: str = "gemini"
 
 
@@ -30,6 +30,6 @@ def get_settings() -> Settings:
         cache_dir=Path(os.environ.get("CACHE_DIR", ".cache/github")),
         workspace_dir=Path(os.environ.get("WORKSPACE_DIR", "workspaces")),
         llm_api_key=os.environ.get("LLM_API_KEY") or None,
-        llm_model=os.environ.get("LLM_MODEL", "gemini-2.5-flash"),
+        llm_model=os.environ.get("LLM_MODEL", "gemini-3.5-flash-lite"),
         llm_provider=os.environ.get("LLM_PROVIDER", "gemini"),
     )
